@@ -65,6 +65,9 @@ After writing the score it lists the places worth checking by ear.
   and piano, are held throughout.
 - **Number of bars with `--audio`:** each bar's melody is matched to the recording. Bars that
   were written twice are removed, and missed bars are left blank and listed.
+- **Repeated riffs with `--audio`:** when an instrument repeats a bar eight times or more, the
+  repeats are averaged and each note is checked against the recording. Notes that clearly fit
+  another pitch are corrected and listed. Singing and octaves are left alone.
 - **Rhythm:** taken from SheetSage2's beat count, not its times in seconds. The times drift
   even on songs with a fixed tempo, so the score stays at one steady tempo.
 - **Bars of the wrong length:** a stray single beat is removed, and a short bar is filled up.
