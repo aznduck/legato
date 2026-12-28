@@ -15,6 +15,8 @@ EMERGENCY_BASS = 36  # C2; only to stay out of the way of a low melody
 HIGHEST_BASS = 57  # A3
 MIDDLE_C = 60
 LOWEST_BACKING = 48  # C3
+HIGH_MELODY = 75.5  # a typical note above E flat 5 is high for the right hand
+FAINT = 0.6  # below this, little sounds an octave under the melody, so it really is that high
 BASS_FLOOR = 35  # B1, the lowest note when following the bass line
 ABSENT = 0.2  # below this share there is no bass, only stray low sounds
 FAST = 100  # BPM from which the left hand alternates in quarters, not eighths
@@ -45,10 +47,37 @@ class Suspect:
     bar: int  # counted from 1
 
 
+def choose_octave(song: Song, lower_octave: float | None = None) -> tuple[int, bool]:
+    """How many octaves to move the melody, and whether that was a close call.
+
+    Transcriptions often write the melody an octave above where a pianist would play it. It
+    moves down when it lies high, unless the recording has little sound an octave below:
+    `lower_octave` is how loud that octave is, compared with the melody as written.
+    """
+    line = melody_line(song)
+    lead = [n for n in line if n.vocal] or line
+    if not lead:
+        return 0, False
+    typical = _typical(lead)
+    high = typical > HIGH_MELODY
+    faint = lower_octave is not None and lower_octave < FAINT
+    close = abs(typical - HIGH_MELODY) <= 1
+    if high and lower_octave is not None:
+        close = close or abs(lower_octave - FAINT) <= 0.2
+    return (-1 if high and not faint else 0), close
+
+
+def _typical(notes: list[Note], share: float = 0.5) -> int:
+    """The pitch that `share` of the melody's time lies at or below. By default the median."""
+    pitches = sorted(n.pitch for n in notes for _ in range(max(1, n.end - n.start)))
+    return pitches[int((len(pitches) - 1) * share)]
+
+
 def melody_line(song: Song, octave: int = 0, backing_octave: int | None = None) -> list[Note]:
     """One note at a time: the vocal line, and the instrumental line where nobody sings.
 
-    `octave` moves the melody; `backing_octave` moves its instrumental parts differently.
+    `octave` moves the melody, and `backing_octave` its instrumental parts. Without the second,
+    each instrumental section goes in the octave closest to the voice.
     """
     notes = sorted((replace(n) for n in song.notes), key=lambda n: (n.start, not n.vocal, -n.pitch))
     vocal = [n for n in notes if n.vocal]
@@ -63,11 +92,21 @@ def melody_line(song: Song, octave: int = 0, backing_octave: int | None = None) 
         if line and line[-1].start == n.start:
             continue
         line.append(n)
-    if backing_octave is None or backing_octave == octave:
+    sung, played = [n for n in line if n.vocal], [n for n in line if not n.vocal]
+    if not sung and backing_octave is None:
+        backing_octave = octave
+    if octave == backing_octave:
         _shift_octaves(song, line, octave)
     else:
-        _shift_octaves(song, [n for n in line if n.vocal], octave)
-        _shift_octaves(song, [n for n in line if not n.vocal], backing_octave)
+        _shift_octaves(song, sung, octave)
+        if backing_octave is None:
+            voice = _typical(sung)
+            for section in _by_section(song, played):
+                # The upper notes decide, since they are the tune in a broken chord.
+                top = _typical(section, 0.75)
+                _shift_section(song, section, min((0, -1), key=lambda o: abs(top + 12 * o - voice)))
+        else:
+            _shift_octaves(song, played, backing_octave)
     for n, following in zip(line, line[1:] + [None]):
         limit = following.start if following else song.n_bars * song.bar_steps
         # Hold up to the next beat, so that rests only start on a beat.
@@ -77,15 +116,16 @@ def melody_line(song: Song, octave: int = 0, backing_octave: int | None = None) 
 
 
 def _shift_octaves(song: Song, line: list[Note], octave: int) -> None:
-    """Move the melody by whole octaves, one section at a time.
+    """Move the melody by whole octaves, one section at a time."""
+    for notes in _by_section(song, line):
+        _shift_section(song, notes, octave)
 
-    Neighbouring sections with the same label count as one. A section stays put if moving it
-    down would centre it below middle C, where it would run into the left hand, and so does a
-    single instrumental bar that would dip into the bass. A pickup moves with the section that
-    it leads into.
+
+def _by_section(song: Song, line: list[Note]) -> list[list[Note]]:
+    """Group the notes by section. Neighbouring sections with the same label count as one.
+
+    A pickup belongs to the section that it leads into.
     """
-    if not octave:
-        return
     starts = [
         bar * song.bar_steps
         for i, (bar, label) in enumerate(song.sections)
@@ -104,16 +144,25 @@ def _shift_octaves(song: Song, line: list[Note], octave: int) -> None:
         upcoming = sum(s <= line[j].start for s in starts)
         in_last_bar = section < len(starts) and starts[section] - n.start <= song.bar_steps
         groups.setdefault(upcoming if in_last_bar else section, []).append(n)
-    for notes in groups.values():
-        if octave > 0 or median(n.pitch for n in notes) + 12 * octave >= MIDDLE_C:
-            too_low = {
-                n.start // song.bar_steps
-                for n in notes
-                if octave < 0 and not n.vocal and n.pitch + 12 * octave < LOWEST_BACKING
-            }
-            for n in notes:
-                if n.vocal or n.start // song.bar_steps not in too_low:
-                    n.pitch += 12 * octave
+    return list(groups.values())
+
+
+def _shift_section(song: Song, notes: list[Note], octave: int) -> None:
+    """Move one section, unless it would run into the left hand.
+
+    It stays put if moving it down would centre it below middle C, and so does a single
+    instrumental bar that would dip into the bass.
+    """
+    if octave < 0 and median(n.pitch for n in notes) + 12 * octave < MIDDLE_C:
+        return
+    too_low = {
+        n.start // song.bar_steps
+        for n in notes
+        if octave < 0 and not n.vocal and n.pitch + 12 * octave < LOWEST_BACKING
+    }
+    for n in notes:
+        if n.vocal or n.start // song.bar_steps not in too_low:
+            n.pitch += 12 * octave
 
 
 def find_suspects(song: Song) -> list[Suspect]:

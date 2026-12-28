@@ -248,6 +248,33 @@ def bass_line(song: Song, samples: np.ndarray) -> Bass:
     return Bass([p if level > 0.12 else None for p, level in zip(pitches, levels)], levels)
 
 
+def lower_octave(song: Song, samples: np.ndarray) -> float | None:
+    """How loud the octave below the sung melody is, compared with the melody as written.
+
+    None if there is too little singing to tell.
+    """
+    ratios = []
+    spare = 60 / song.bpm * song.beats_per_bar
+    ends = song.bar_times[1:] + [song.bar_times[-1] + spare]
+    for n in song.notes:
+        length = min(n.end - n.start, 2 * STEPS_PER_BEAT)
+        if not n.vocal or length < 2:
+            continue
+        bar, offset = divmod(n.start, song.bar_steps)
+        step = (ends[bar] - song.bar_times[bar]) / song.bar_steps
+        begin = song.bar_times[bar] + offset * step
+        part = samples[int(max(0, begin + 0.02) * RATE) : int((begin + length * step) * RATE)]
+        if len(part) < 0.07 * RATE:
+            continue
+        spectrum = np.abs(np.fft.rfft(part * np.hanning(len(part)), 16384))
+        low, written = (
+            spectrum[int(k * 0.98) : int(k * 1.02) + 2].max()
+            for k in (frequency(p) * 16384 / RATE for p in (n.pitch - 12, n.pitch))
+        )
+        ratios.append(low / max(written, 1e-9))
+    return float(np.median(ratios)) if len(ratios) >= 20 else None
+
+
 def _has_strong_low_end(samples: np.ndarray) -> bool:
     """Whether drums and bass drive the loud parts, unlike in a ballad for voice and piano."""
     seconds = len(samples) // RATE

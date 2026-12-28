@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from legato.arrange import find_suspects, left_hand, melody_line
+from legato.arrange import choose_octave, find_suspects, left_hand, melody_line
 from legato.cli import main
 from legato.musicxml import split
 from legato.theory import Chord, Key
@@ -119,6 +119,25 @@ def test_instrumental_bar_stays_out_of_the_bass():
     dips = [(0, 58, 8, "I"), (8, 74, 8, "I")]
     song = parse(transcription([(16, {0: "C:maj"}, high), (16, {}, dips), (16, {}, high)]))
     assert [n.pitch for n in melody_line(song, -1)] == [64] * 4 + [58, 74] + [64] * 4
+
+
+def held(pitch, track="V"):
+    return [(0, pitch, 16, track)]
+
+
+def test_octave_depends_on_height_and_on_the_recording():
+    high = parse(transcription([(16, {0: "C:maj"}, held(79)), (16, {}, held(77))]))
+    low = parse(transcription([(16, {0: "C:maj"}, held(72)), (16, {}, held(71))]))
+    assert choose_octave(high)[0] == -1
+    assert choose_octave(high, lower_octave=1.2) == (-1, False)
+    assert choose_octave(high, lower_octave=0.3)[0] == 0
+    assert choose_octave(low, lower_octave=1.2) == (0, False)
+
+
+def test_instrumental_section_goes_in_the_octave_of_the_voice():
+    song = parse(transcription([(16, {0: "C:maj"}, held(72)), (16, {}, held(81, "I"))]))
+    assert [n.pitch for n in melody_line(song)] == [72, 69]
+    assert [n.pitch for n in melody_line(song, 0, 0)] == [72, 81]
 
 
 def test_false_start_is_dropped_but_a_pickup_is_kept():

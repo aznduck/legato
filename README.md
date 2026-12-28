@@ -16,8 +16,8 @@ python3 -m legato path/to/events.json -o "My Song.musicxml" --title "My Song"
 | Option | What it does |
 | --- | --- |
 | `--bpm 150` | Sets the tempo. Without it, the tempo is measured from the recording with `--audio`, or estimated from the transcription. |
-| `--melody-octave -1` | Moves the melody down an octave, except in sections that would end up in the left hand's range. |
-| `--backing-octave -1` | Moves only the instrumental parts of the melody. Same as `--melody-octave` unless you set it. |
+| `--melody-octave -1` | Moves the melody down an octave, except in sections that would end up in the left hand's range. `0` leaves it as transcribed. Without it, the octave is chosen automatically. |
+| `--backing-octave -1` | Moves only the instrumental parts of the melody. By default they follow the vocals. |
 | `--left-hand blocks` | With `--audio`, keeps plain block chords instead of the real bass (`bass`). |
 | `--marking "Swung sixteenths"` | Prints a playing instruction at the start. |
 | `--fix-chords` | Replaces suspicious chords (see below) instead of only marking them. |
@@ -29,6 +29,10 @@ After writing the score it lists the places worth checking by ear.
 ## How it decides
 
 - **Melody:** the vocal line, with the instrumental line where nobody sings.
+- **Melody octave:** SheetSage2 often writes the melody an octave too high. It moves down when it
+  lies high for the right hand, unless the recording has little sound an octave below it.
+  Each instrumental section goes in the octave closest to the vocals. The limits were set on
+  seven songs, so check this first when a score looks too high or too low.
 - **Left hand:** the chord that lasts longest in each half bar, in its plainest three-note
   form. The symbols above the staff show every chord that was detected, including quick ones.
 - **Left hand with `--audio`:** the strongest low note in each beat, as long as it fits the
@@ -47,7 +51,7 @@ After writing the score it lists the places worth checking by ear.
 
 Only quarter-note meters (4/4, 3/4), one key and one tempo per song.
 If the recording does not keep a fixed tempo, `--audio` leaves the number of bars unchecked.
-The melody's octave is often wrong and has to be set by hand. Mistakes in what
+Mistakes in what
 SheetSage2 hears carry over into the score.
 
 ## Tests

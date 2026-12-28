@@ -5,15 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from . import musicxml, transcription
-from .arrange import (
-    bass_left_hand,
-    describe,
-    find_suspects,
-    half_time,
-    left_hand,
-    melody_line,
-)
+from . import musicxml
+from .score import arrange, prepare
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -26,12 +19,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--artist", default="")
     parser.add_argument("--bpm", type=float, help="tempo, if you know it (default: estimated)")
     parser.add_argument(
-        "--melody-octave", type=int, default=0, metavar="N",
-        help="move the melody by N octaves, e.g. -1 when it is written too high",
+        "--melody-octave", type=int, metavar="N",
+        help="move the melody by N octaves, 0 to leave it as written (default: chosen for you)",
     )
     parser.add_argument(
         "--backing-octave", type=int, metavar="N",
-        help="the same for the instrumental parts of the melody only",
+        help="the same for the instrumental parts of the melody (default: near the vocals)",
     )
     parser.add_argument(
         "--left-hand", choices=("blocks", "bass"),
@@ -53,58 +46,26 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.left_hand == "bass" and not args.audio:
         parser.error("--left-hand bass needs --audio")
-    if args.bpm and args.bpm == round(args.bpm):
-        args.bpm = round(args.bpm)
-
     try:
-        song = transcription.load(args.events, args.bpm)
-    except (OSError, KeyError, ValueError) as error:
-        parser.exit(1, f"legato: could not read {args.events}: {error}\n")
-
-    samples = None
-    if args.audio:
-        try:
-            from . import recording
-        except ImportError:
-            parser.exit(1, 'legato: --audio needs numpy. Install it with: pip install numpy\n')
-        try:
-            samples = recording.read_audio(args.audio)
-        except ValueError as error:
-            parser.exit(1, f"legato: could not read {args.audio}: {error}\n")
-        tempo = args.bpm or recording.find_tempo(song, samples)
-        if tempo:
-            tempo = round(tempo) if abs(tempo - round(tempo)) < 0.05 else round(tempo, 1)
-            song = recording.align(transcription.load(args.events, tempo), samples)
-        else:
-            song.warnings.append("The tempo is not fixed, so the number of bars was not checked.")
-
-    suspects = find_suspects(song)
-    song.warnings = describe(song, suspects, args.fix_chords)
-    if args.fix_chords:
-        for s in suspects:
-            s.change.chord = s.suggestion
-
-    bass = recording.bass_line(song, samples) if args.audio and args.left_hand != "blocks" else None
-    melody = melody_line(song, args.melody_octave, args.backing_octave)
-    unit = transcription.STEPS_PER_BEAT
-    if args.half_time:
-        try:
-            song, melody, bass = half_time(song, melody, bass)
-        except ValueError as error:
-            parser.exit(1, f"legato: {error}\n")
-        unit //= 2
-    chords = bass_left_hand(song, melody, bass, unit) if bass else left_hand(song, melody)
-    marks = {}
-    if not args.fix_chords:
-        for s in find_suspects(song):
-            marks[s.bar - 1] = f"{s.change.chord.label(song.key)}: maybe {s.suggestion.label(song.key)}?"
-    if args.marking:
-        marks[0] = args.marking
-    tree = musicxml.build(song, melody, chords, args.title, args.artist, marks)
+        prepared = prepare(args.events, args.audio, args.bpm)
+        score = arrange(
+            prepared,
+            left_hand=args.left_hand,
+            melody_octave=args.melody_octave,
+            backing_octave=args.backing_octave,
+            half_time=args.half_time,
+            fix_chords=args.fix_chords,
+            marking=args.marking,
+            title=args.title,
+            artist=args.artist,
+        )
+    except ValueError as error:
+        parser.exit(1, f"legato: {error}\n")
     output = args.output or args.events.with_name("score.musicxml")
-    musicxml.write(tree, output)
+    musicxml.write(score.tree, output)
 
-    print(f"Wrote {output}: {song.n_bars} bars, {song.bpm} BPM")
+    song = score.song
+    print(f"Wrote {output}: {song.n_bars} bars, {song.bpm} BPM, melody octave {score.melody_octave}")
     if song.warnings:
         print("Worth checking:")
         for line in song.warnings:
