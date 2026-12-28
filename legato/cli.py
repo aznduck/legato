@@ -6,7 +6,14 @@ import argparse
 from pathlib import Path
 
 from . import musicxml, transcription
-from .arrange import describe, find_suspects, left_hand, melody_line
+from .arrange import (
+    bass_left_hand,
+    describe,
+    find_suspects,
+    half_time,
+    left_hand,
+    melody_line,
+)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -26,6 +33,14 @@ def main(argv: list[str] | None = None) -> None:
         "--fix-chords", action="store_true",
         help="replace out-of-key chords with the chord used when the progression repeats",
     )
+    parser.add_argument(
+        "--audio", type=Path, metavar="FILE",
+        help="the recording: corrects the number of bars and lets the left hand follow the real bass",
+    )
+    parser.add_argument(
+        "--half-time", action="store_true",
+        help="write two bars as one at half the tempo, for fast songs",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -33,22 +48,44 @@ def main(argv: list[str] | None = None) -> None:
     except (OSError, KeyError, ValueError) as error:
         parser.exit(1, f"legato: could not read {args.events}: {error}\n")
 
-    suspects = find_suspects(song)
-    report = describe(song, suspects, args.fix_chords)
-    marks: dict[int, str] = {}
-    for s in suspects:
-        if args.fix_chords:
-            s.change.chord = s.suggestion
-        else:
-            marks[s.bar - 1] = f"{s.change.chord.label(song.key)}: maybe {s.suggestion.label(song.key)}?"
+    samples = None
+    if args.audio:
+        try:
+            from . import recording
+        except ImportError:
+            parser.exit(1, 'legato: --audio needs numpy. Install it with: pip install numpy\n')
+        try:
+            samples = recording.read_audio(args.audio)
+        except ValueError as error:
+            parser.exit(1, f"legato: could not read {args.audio}: {error}\n")
+        song, start = recording.align(song, samples)
 
+    suspects = find_suspects(song)
+    song.warnings = describe(song, suspects, args.fix_chords)
+    if args.fix_chords:
+        for s in suspects:
+            s.change.chord = s.suggestion
+
+    bass = recording.bass_line(song, samples, start) if args.audio else None
     melody = melody_line(song, args.melody_octave)
-    tree = musicxml.build(song, melody, left_hand(song, melody), args.title, args.artist, marks)
+    unit = transcription.STEPS_PER_BEAT
+    if args.half_time:
+        try:
+            song, melody, bass = half_time(song, melody, bass)
+        except ValueError as error:
+            parser.exit(1, f"legato: {error}\n")
+        unit //= 2
+    chords = bass_left_hand(song, melody, bass, unit) if bass else left_hand(song, melody)
+    marks = {}
+    if not args.fix_chords:
+        for s in find_suspects(song):
+            marks[s.bar - 1] = f"{s.change.chord.label(song.key)}: maybe {s.suggestion.label(song.key)}?"
+    tree = musicxml.build(song, melody, chords, args.title, args.artist, marks)
     output = args.output or args.events.with_name("score.musicxml")
     musicxml.write(tree, output)
 
     print(f"Wrote {output}: {song.n_bars} bars, {song.bpm} BPM")
-    if report:
+    if song.warnings:
         print("Worth checking:")
-        for line in report:
+        for line in song.warnings:
             print(f"  {line}")

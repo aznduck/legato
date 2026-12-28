@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from statistics import median
@@ -13,6 +14,17 @@ LOWEST_BASS = 43  # G2; lower triads sound muddy
 EMERGENCY_BASS = 36  # C2; only to stay out of the way of a low melody
 HIGHEST_BASS = 57  # A3
 MIDDLE_C = 60
+BASS_FLOOR = 35  # B1, the lowest note when following the bass line
+ABSENT = 0.2  # below this share there is no bass, only stray low sounds
+LOUD = 0.65  # share of the loudest low end from which a bar counts as loud
+
+
+@dataclass
+class Bass:
+    """The bass line of the recording, one entry per beat."""
+
+    pitches: list[int | None]  # None where no bass is playing
+    levels: list[float]  # loudness of the low end, where 1 is the loudest part
 
 
 @dataclass
@@ -163,6 +175,131 @@ def _place(chord: Chord, previous: int, ceiling: int) -> tuple[int, ...]:
     if clear:
         return min(clear, key=lambda o: abs(o[0] - previous))
     return min(usual)
+
+
+def bass_left_hand(song: Song, melody: list[Note], bass: Bass, unit: int) -> list[Block]:
+    """Follow the bass line of the recording. There is one bass note per `unit` steps.
+
+    Loud bars get a bass note on the beat and a chord after it. Quieter bars hold each
+    bass note with its fifth and octave. Bars without a bass get plain chords.
+    """
+    per_bar = song.bar_steps // unit
+    end = song.n_bars * song.bar_steps
+    averages = [
+        sum(bass.levels[b * per_bar : (b + 1) * per_bar]) / per_bar for b in range(song.n_bars)
+    ]
+    present = []
+    for bar in range(song.n_bars):
+        around = averages[max(0, bar - 1) : bar + 2]
+        present.append(averages[bar] >= ABSENT and sum(around) / len(around) >= ABSENT)
+    blocks: list[Block] = []
+    for bar in range(song.n_bars):
+        cells = []
+        for i in range(bar * per_bar, (bar + 1) * per_bar):
+            chord = _main_chord(song.chords, i * unit, (i + 1) * unit, end)
+            upcoming = _main_chord(song.chords, (i + 1) * unit, (i + 2) * unit, end)
+            pitch = bass.pitches[i] if present[bar] else None
+            cells.append((chord, _bass_note(pitch, chord, upcoming)))
+        # When few of the notes are roots, something else is drowning out the bass.
+        roots = sum(note is not None and note % 12 == chord.root for chord, note in cells)
+        if roots * 2 < per_bar:
+            cells = [(c, None if note is None else _bass_note(c.root, c, c)) for c, note in cells]
+        levels = bass.levels[bar * per_bar : (bar + 1) * per_bar]
+        loud = median(levels) >= LOUD and median(levels[: per_bar // 2]) >= LOUD
+        i = 0
+        while i < per_bar:
+            j = i + 1
+            while j < per_bar and cells[j] == cells[i]:
+                j += 1
+            start, stop = bar * song.bar_steps + i * unit, bar * song.bar_steps + j * unit
+            chord, note = cells[i]
+            if chord is None:
+                blocks.append(Block(start, stop, ()))
+            elif loud and note is not None:
+                for k, at in enumerate(range(start, stop, 2)):
+                    upper = _upper_chord(chord, _lowest(melody, at, at + 2)) if k % 2 else ()
+                    blocks.append(Block(at, at + 2, upper or (note,)))
+            else:
+                blocks.append(Block(start, stop, _held(chord, note, stop - start, _lowest(melody, start, stop))))
+            i = j
+    return blocks
+
+
+def _bass_note(pitch: int | None, chord: Chord | None, upcoming: Chord | None) -> int | None:
+    """Trust a detected note that belongs to the chord or leads to the next; else use the root."""
+    if pitch is None or chord is None:
+        return None
+    pc = pitch % 12
+    if pc not in chord.pitch_classes and not (upcoming and pc == upcoming.root):
+        pc = chord.root
+    return BASS_FLOOR + (pc - BASS_FLOOR) % 12
+
+
+def _held(chord: Chord, note: int | None, length: int, ceiling: int) -> tuple[int, ...]:
+    if note is None:
+        return _place(chord, 47, ceiling)
+    fifth = chord.intervals[2]
+    if note % 12 == chord.root and length >= STEPS_PER_BEAT:
+        return (note, note + fifth, note + 12)
+    return (note, note + 12)
+
+
+def _upper_chord(chord: Chord, ceiling: int) -> tuple[int, ...]:
+    """The chord as a close triad around middle C, below the melody."""
+    triad = [chord.root + n for n in chord.intervals[:3]]
+    options = []
+    for turn in range(3):
+        shape = triad[turn:] + [n + 12 for n in triad[:turn]]
+        options += [tuple(n + 12 * octave for n in shape) for octave in range(2, 6)]
+    fitting = [o for o in options if o[0] >= 46 and o[-1] < ceiling]
+    return min(fitting, key=lambda o: abs(o[0] - 53), default=())
+
+
+def _lowest(melody: list[Note], start: int, stop: int) -> int:
+    return min((n.pitch for n in melody if n.start < stop and n.end > start), default=127)
+
+
+def half_time(song: Song, melody: list[Note], bass: Bass | None) -> tuple[Song, list[Note], Bass | None]:
+    """Write two bars as one at half the tempo, so eighth notes become sixteenths.
+
+    Notes that would become 32nds are left out, which thins out fast runs. An empty bar is
+    added in front if that makes more sections begin at the start of a bar.
+    """
+    if song.beats_per_bar != 4:
+        raise ValueError("half time needs a song in 4/4")
+    odd = sum(bar % 2 for bar, _ in song.sections if bar)
+    even = sum(bar % 2 == 0 for bar, _ in song.sections if bar)
+    lead = 1 if odd > even else 0
+    shift = lead * song.bar_steps
+    n_bars = -(-(song.n_bars + lead) // 2)
+    line = [
+        replace(n, start=(n.start + shift) // 2, end=-(-(n.end + shift) // 2))
+        for n in melody
+        if n.start % 2 == 0
+    ]
+    for n, following in zip(line, line[1:]):
+        n.end = min(n.end, following.start)
+        if following.start - n.end == 1:  # close the gap left by a dropped note
+            n.end = following.start
+    halved = replace(
+        song, bpm=round(song.bpm / 2), n_bars=n_bars, notes=line,
+        chords=[replace(c, start=(c.start + shift) // 2) for c in song.chords],
+        # Report the bar numbers of the finished score.
+        warnings=[
+            re.sub(r"\bbar (\d+)", lambda m: f"bar {(int(m[1]) - 1 + lead) // 2 + 1}", w)
+            for w in song.warnings
+        ],
+        sections=[((bar + lead) // 2 if bar else 0, label) for bar, label in song.sections],
+    )
+    if bass:
+        beats = song.beats_per_bar
+        tail = n_bars * 2 * beats - lead * beats - len(bass.pitches)
+        bass = replace(
+            bass,
+            pitches=[None] * lead * beats + bass.pitches + [None] * tail,
+            levels=[0.0] * lead * beats + bass.levels + [0.0] * tail,
+        )
+    return halved, line, bass
 
 
 def describe(song: Song, suspects: list[Suspect], fixed: bool) -> list[str]:

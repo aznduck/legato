@@ -45,6 +45,7 @@ class Song:
     chords: list[ChordChange]
     sections: list[tuple[int, str]]  # (bar index, label)
     warnings: list[str] = field(default_factory=list)
+    bar_times: list[float] = field(default_factory=list)  # as detected, in seconds
 
     @property
     def bar_steps(self) -> int:
@@ -98,7 +99,7 @@ def parse(data: dict, bpm: int | None = None) -> Song:
         bpm = _tempo(downbeats)
     warnings += _clock_warnings(downbeats, bpm)
 
-    starts, n_bars, repairs = _regular_bars(events, downbeats, last_step, bar_steps)
+    starts, bar_times, repairs = _regular_bars(events, downbeats, last_step, bar_steps)
     warnings += repairs
 
     notes, chords, sections = [], [], []
@@ -122,7 +123,9 @@ def parse(data: dict, bpm: int | None = None) -> Song:
                     Note(position, position + n["duration_steps"], n["pitch"], n["track"] == 0)
                 )
 
-    song = Song(key, beats, bpm, n_bars, notes, _tidy_chords(chords), sections, warnings)
+    song = Song(
+        key, beats, bpm, len(bar_times), notes, tidy_chords(chords), sections, warnings, bar_times
+    )
     _trim_end(song)
     return song
 
@@ -169,10 +172,10 @@ def _regular_bars(events, downbeats, last_step, bar_steps):
     note_steps = sorted(e["global_subbeat"] for e in events if e["values"].get("melody"))
     edges = [s for s, _ in downbeats] + [last_step + 1]
     starts: dict[int, int] = {}
-    warnings = []
-    bar = 0
+    warnings: list[str] = []
+    bar_times: list[float] = []
     for i, (begin, end) in enumerate(zip(edges, edges[1:])):
-        length, time = end - begin, downbeats[i][1]
+        length, time, bar = end - begin, downbeats[i][1], len(bar_times)
         final = i == len(edges) - 2
         has_notes = any(begin <= s < end for s in note_steps)
         shift = 0
@@ -189,11 +192,11 @@ def _regular_bars(events, downbeats, last_step, bar_steps):
             warnings.append(f"{clock(time)}: bar {bar + 1} was {beats} short; filled up.")
         for step in range(begin, end):
             starts[step] = bar * bar_steps + shift + step - begin
-        bar += max(1, -(-length // bar_steps))
-    return starts, bar, warnings
+        bar_times += [time] * max(1, -(-length // bar_steps))
+    return starts, bar_times, warnings
 
 
-def _tidy_chords(changes: list[ChordChange]) -> list[ChordChange]:
+def tidy_chords(changes: list[ChordChange]) -> list[ChordChange]:
     """Drop chords shorter than an eighth note and merge repeats of the same chord."""
     kept = [
         c
