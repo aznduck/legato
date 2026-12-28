@@ -5,7 +5,29 @@ chords per bar in the left, or a left hand that follows the song's real bass lin
 
 SheetSage2 does the listening. Legato reads its `events.json` and writes MusicXML, which MuseScore opens directly.
 
-## Use
+## The app
+
+A web page that runs on your own computer: drop in a song, read the score, play it back, switch
+the left hand or the melody's octave, and download a PDF or a file for MuseScore.
+
+It expects SheetSage2 in `~/SheetSage2`, its Python environment in `~/sheetsage`, and ffmpeg 6
+(`brew install ffmpeg@6`). Then:
+
+```
+git clone https://github.com/aznduck/legato ~/legato
+open ~/legato/"Start Legato.command"
+```
+
+After the first time, double-click `Start Legato.command` in Finder. Its window has to stay open
+while you use the page. Songs are kept in the folder `Legato Songs` in your home folder.
+
+If SheetSage2 already ran on a song, drop the song and its `events.json` in together to skip that step.
+Other places for SheetSage2 can be set with `LEGATO_SHEETSAGE` and `LEGATO_SHEETSAGE_PYTHON`.
+
+The code is in `legato/app`. It draws scores with [Verovio](https://www.verovio.org) and makes PDFs
+with [Typst](https://typst.app). `legato/app/static/LICENSES.md` lists the bundled sounds and fonts.
+
+## Command line
 
 Needs Python 3.9 or newer. From this folder:
 
@@ -57,6 +79,6 @@ SheetSage2 hears carry over into the score.
 ## Tests
 
 ```
-pip install -e ".[dev]"
+pip install -e ".[dev]" -r legato/app/requirements.txt
 pytest
 ```

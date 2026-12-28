@@ -1,0 +1,56 @@
+@font-face{font-family:Figtree;font-weight:400;src:url(/fonts/figtree-latin-400-normal.woff2)}
+@font-face{font-family:Figtree;font-weight:600;src:url(/fonts/figtree-latin-600-normal.woff2)}
+@font-face{font-family:"Libre Caslon Text";font-weight:700;src:url(/fonts/libre-caslon-text-latin-700-normal.woff2)}
+:root{color-scheme:light dark;--bg:light-dark(#efe9e6,#1d1112);--ink:light-dark(#2a1215,#f4e9e6);--soft:light-dark(#6b4f50,#c4a9a7);--card:light-dark(#fffaf8,#2b1a1c);--line:light-dark(#cdbab6,#573a3d);--felt:light-dark(#7d1626,#5c101c);--on:#fff6f2;--mark:#ffc94d}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1{font:700 40px/1.1 "Libre Caslon Text",Georgia,serif;margin:0 0 24px}
+button,select,.button{font:600 16px/1.2 Figtree,system-ui,sans-serif;min-height:44px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none;white-space:nowrap}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+main{max-width:1072px;margin:auto;padding:20px 16px 60px}
+#library{max-width:760px;padding-top:48px}
+
+#drop{display:grid;place-items:center;align-content:center;gap:4px;min-height:190px;padding:24px;text-align:center;border:2px dashed var(--soft);border-radius:14px;background:var(--card);cursor:pointer}
+#drop strong{font-size:22px}#drop span{color:var(--soft)}
+#drop input{position:absolute;opacity:0;width:1px;height:1px}
+#drop:focus-within{outline:3px solid var(--mark);outline-offset:2px}
+.dragging #drop{background:var(--felt);color:var(--on);border-color:var(--on)}.dragging #drop span{color:var(--on)}
+.notice{margin:14px 0;padding:10px 14px;border-left:4px solid var(--mark);background:var(--card);border-radius:4px}
+#songs{list-style:none;margin:28px 0 0;padding:0}
+#songs li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+#songs .open{flex:1 1 260px;display:block;height:auto;text-align:left;border:0;padding:4px 0;white-space:normal}
+#songs .open:disabled{opacity:1}
+#songs .open b{display:block;font-size:18px}#songs .open:not(:disabled):hover b{text-decoration:underline}
+#songs .open span{font-weight:400;color:var(--soft);overflow-wrap:anywhere}
+#songs progress{flex-basis:100%;width:100%;height:6px;accent-color:var(--felt)}
+
+header{position:sticky;top:0;z-index:2;background:var(--felt);color:var(--on);padding:12px max(16px,calc(50vw - 520px));--line:#ffffff59}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.row+.row{margin-top:10px}
+header option{color:#2a1215;background:#fff}
+button[aria-pressed=true],#play{background:var(--on);color:#7d1626;border-color:var(--on)}
+#settings button[aria-pressed=true]{background:var(--felt);color:var(--on);border-color:var(--felt)}
+#play{min-width:92px;justify-content:center}
+#names{flex:1 1 220px;display:flex;flex-direction:column}
+#names input{width:100%;border:0;border-radius:4px;background:transparent;color:var(--on);padding:0 6px;font:400 15px/1.4 Figtree,system-ui,sans-serif;text-overflow:ellipsis}
+#names #title{font:700 20px/1.3 "Libre Caslon Text",Georgia,serif}
+#names input:hover,#names input:focus{background:#ffffff1f}#names input::placeholder{color:#ffffffa6}
+#bar{font-size:20px;font-weight:600;min-width:80px;font-variant-numeric:tabular-nums}
+#seek{flex:1 1 160px;height:44px;accent-color:var(--mark);margin:0}
+#time{font-variant-numeric:tabular-nums}
+
+#settings{display:flex;flex-wrap:wrap;gap:12px 28px;margin-bottom:14px}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap}
+legend{padding:0;font-size:14px;color:var(--soft);margin-bottom:4px}
+fieldset button{border-radius:0;margin-left:-1px}
+fieldset button:first-of-type{border-radius:8px 0 0 8px;margin-left:0}fieldset button:last-of-type{border-radius:0 8px 8px 0}
+#checks{margin:0 0 14px}#checks summary{cursor:pointer;font-weight:600;min-height:32px}
+#checks ul{margin:4px 0;padding:0;list-style:none}#checks li{display:flex;gap:10px;align-items:center;padding:4px 0}
+#checks button{flex:none}
+#pages.busy{opacity:.45}
+.page{position:relative;margin:0 0 16px;background:#fff;color:#000}
+.page svg{display:block;width:100%;height:auto;aspect-ratio:2159/2794}
+.page i{position:absolute;mix-blend-mode:multiply;cursor:pointer;border-radius:4px}
+.page i:hover{background:#ffc94d33}.page i.on{background:#ffc94d73}
+@media(max-width:600px){main{padding:12px 8px}#library{padding:28px 16px}#seek{order:9;flex-basis:70%;height:30px}#time{order:10}#names{order:-1;flex-basis:100%}}
