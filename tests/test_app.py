@@ -163,3 +163,11 @@ def test_names_and_settings():
     assert guess_names("ILLIT_-_Magnetic_[Official_Audio].mp3") == ("Magnetic", "ILLIT")
     assert guess_names("song.mp3") == ("song", "")
     assert read_settings({"left_hand": "x", "octave": True, "half_time": 1}) == read_settings({})
+
+
+def test_piano_sounds_are_in_the_repository():
+    folder = Path(__file__).parent.parent / "legato/app/static/piano"
+    names = {f"{note}{octave}.mp3" for note in ("C", "Ds", "Fs", "A") for octave in range(1, 8)}
+    assert {file.name for file in folder.iterdir()} == names
+    ignored = subprocess.run(["git", "check-ignore", *map(str, folder.iterdir())], cwd=folder, capture_output=True)
+    assert ignored.stdout == b""

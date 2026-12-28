@@ -10,3 +10,5 @@ __pycache__/
 *.mscz
 *.pdf
 events.json
+# except the piano sounds that belong to the app
+!legato/app/static/piano/*.mp3
