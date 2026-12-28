@@ -39,7 +39,7 @@ class ChordChange:
 class Song:
     key: Key
     beats_per_bar: int
-    bpm: int
+    bpm: float
     n_bars: int
     notes: list[Note]
     chords: list[ChordChange]
@@ -56,11 +56,11 @@ def clock(seconds: float) -> str:
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
 
-def load(path: str | Path, bpm: int | None = None) -> Song:
+def load(path: str | Path, bpm: float | None = None) -> Song:
     return parse(json.loads(Path(path).read_text()), bpm)
 
 
-def parse(data: dict, bpm: int | None = None) -> Song:
+def parse(data: dict, bpm: float | None = None) -> Song:
     events = data["events"]
     warnings: list[str] = []
 
@@ -141,7 +141,7 @@ def _tempo(downbeats: list[tuple[int, float]]) -> int:
     )
 
 
-def _clock_warnings(downbeats: list[tuple[int, float]], bpm: int) -> list[str]:
+def _clock_warnings(downbeats: list[tuple[int, float]], bpm: float) -> list[str]:
     """Stretches of four or more bars whose detected tempo is over 10% off."""
     runs: list[list[int]] = []
     for i, (a, b) in enumerate(zip(downbeats, downbeats[1:])):
@@ -169,7 +169,11 @@ def _regular_bars(events, downbeats, last_step, bar_steps):
     When SheetSage2 loses or invents a beat it writes a bar of the wrong length. A stray
     bar of one beat is removed, and a shorter bar of more than one beat is filled up.
     """
-    note_steps = sorted(e["global_subbeat"] for e in events if e["values"].get("melody"))
+    sounding = [
+        (e["global_subbeat"], n["duration_steps"])
+        for e in events
+        for n in e["values"].get("melody", [])
+    ]
     edges = [s for s, _ in downbeats] + [last_step + 1]
     starts: dict[int, int] = {}
     warnings: list[str] = []
@@ -177,10 +181,10 @@ def _regular_bars(events, downbeats, last_step, bar_steps):
     for i, (begin, end) in enumerate(zip(edges, edges[1:])):
         length, time, bar = end - begin, downbeats[i][1], len(bar_times)
         final = i == len(edges) - 2
-        has_notes = any(begin <= s < end for s in note_steps)
         shift = 0
         if length < bar_steps and i == 0:
-            if length <= STEPS_PER_BEAT or not has_notes:
+            # Less than a beat of melody before the first bar is a false start.
+            if sum(d for s, d in sounding if begin <= s < end) < STEPS_PER_BEAT:
                 continue
             shift = bar_steps - length  # pickup: line it up with the end of the bar
         elif length <= STEPS_PER_BEAT and not final:

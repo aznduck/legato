@@ -15,8 +15,11 @@ python3 -m legato path/to/events.json -o "My Song.musicxml" --title "My Song"
 
 | Option | What it does |
 | --- | --- |
-| `--bpm 150` | Sets the tempo. Without it, the tempo is estimated. |
+| `--bpm 150` | Sets the tempo. Without it, the tempo is measured from the recording with `--audio`, or estimated from the transcription. |
 | `--melody-octave -1` | Moves the melody down an octave, except in sections that would end up in the left hand's range. |
+| `--backing-octave -1` | Moves only the instrumental parts of the melody. Same as `--melody-octave` unless you set it. |
+| `--left-hand blocks` | With `--audio`, keeps plain block chords instead of the real bass (`bass`). |
+| `--marking "Swung sixteenths"` | Prints a playing instruction at the start. |
 | `--fix-chords` | Replaces suspicious chords (see below) instead of only marking them. |
 | `--audio song.mp3` | Listens to the recording itself: corrects the number of bars, and makes the left hand follow the real bass line. Needs numpy (`pip install numpy`) and ffmpeg. |
 | `--half-time` | Writes two bars as one at half the tempo. Easier to read for fast songs such as 150 BPM. |
@@ -29,7 +32,9 @@ After writing the score it lists the places worth checking by ear.
 - **Left hand:** the chord that lasts longest in each half bar, in its plainest three-note
   form. The symbols above the staff show every chord that was detected, including quick ones.
 - **Left hand with `--audio`:** the strongest low note in each beat, as long as it fits the
-  chord. Loud sections alternate bass note and chord; quieter ones hold root, fifth and octave.
+  chord. A new chord starts on its root. Loud sections alternate bass note and chord; quieter
+  ones hold root, fifth and octave. Songs without a strong low end, such as ballads for voice
+  and piano, are held throughout.
 - **Number of bars with `--audio`:** each bar's melody is matched to the recording. Bars that
   were written twice are removed, and missed bars are left blank and listed.
 - **Rhythm:** taken from SheetSage2's beat count, not its times in seconds. The times drift
@@ -41,7 +46,8 @@ After writing the score it lists the places worth checking by ear.
 ## Limits
 
 Only quarter-note meters (4/4, 3/4), one key and one tempo per song.
-`--audio` also assumes the recording keeps a fixed tempo. Mistakes in what
+If the recording does not keep a fixed tempo, `--audio` leaves the number of bars unchecked.
+The melody's octave is often wrong and has to be set by hand. Mistakes in what
 SheetSage2 hears carry over into the score.
 
 ## Tests

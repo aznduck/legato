@@ -14,8 +14,10 @@ LOWEST_BASS = 43  # G2; lower triads sound muddy
 EMERGENCY_BASS = 36  # C2; only to stay out of the way of a low melody
 HIGHEST_BASS = 57  # A3
 MIDDLE_C = 60
+LOWEST_BACKING = 48  # C3
 BASS_FLOOR = 35  # B1, the lowest note when following the bass line
 ABSENT = 0.2  # below this share there is no bass, only stray low sounds
+FAST = 100  # BPM from which the left hand alternates in quarters, not eighths
 LOUD = 0.65  # share of the loudest low end from which a bar counts as loud
 
 
@@ -43,8 +45,11 @@ class Suspect:
     bar: int  # counted from 1
 
 
-def melody_line(song: Song, octave: int = 0) -> list[Note]:
-    """One note at a time: the vocal line, and the instrumental line where nobody sings."""
+def melody_line(song: Song, octave: int = 0, backing_octave: int | None = None) -> list[Note]:
+    """One note at a time: the vocal line, and the instrumental line where nobody sings.
+
+    `octave` moves the melody; `backing_octave` moves its instrumental parts differently.
+    """
     notes = sorted((replace(n) for n in song.notes), key=lambda n: (n.start, not n.vocal, -n.pitch))
     vocal = [n for n in notes if n.vocal]
     line: list[Note] = []
@@ -58,8 +63,11 @@ def melody_line(song: Song, octave: int = 0) -> list[Note]:
         if line and line[-1].start == n.start:
             continue
         line.append(n)
-    if octave:
+    if backing_octave is None or backing_octave == octave:
         _shift_octaves(song, line, octave)
+    else:
+        _shift_octaves(song, [n for n in line if n.vocal], octave)
+        _shift_octaves(song, [n for n in line if not n.vocal], backing_octave)
     for n, following in zip(line, line[1:] + [None]):
         limit = following.start if following else song.n_bars * song.bar_steps
         # Hold up to the next beat, so that rests only start on a beat.
@@ -71,9 +79,13 @@ def melody_line(song: Song, octave: int = 0) -> list[Note]:
 def _shift_octaves(song: Song, line: list[Note], octave: int) -> None:
     """Move the melody by whole octaves, one section at a time.
 
-    Neighbouring sections with the same label count as one. A section stays put if moving it down would centre it below middle C, where it
-    would run into the left hand. A pickup moves with the section that it leads into.
+    Neighbouring sections with the same label count as one. A section stays put if moving it
+    down would centre it below middle C, where it would run into the left hand, and so does a
+    single instrumental bar that would dip into the bass. A pickup moves with the section that
+    it leads into.
     """
+    if not octave:
+        return
     starts = [
         bar * song.bar_steps
         for i, (bar, label) in enumerate(song.sections)
@@ -94,15 +106,22 @@ def _shift_octaves(song: Song, line: list[Note], octave: int) -> None:
         groups.setdefault(upcoming if in_last_bar else section, []).append(n)
     for notes in groups.values():
         if octave > 0 or median(n.pitch for n in notes) + 12 * octave >= MIDDLE_C:
+            too_low = {
+                n.start // song.bar_steps
+                for n in notes
+                if octave < 0 and not n.vocal and n.pitch + 12 * octave < LOWEST_BACKING
+            }
             for n in notes:
-                n.pitch += 12 * octave
+                if n.vocal or n.start // song.bar_steps not in too_low:
+                    n.pitch += 12 * octave
 
 
 def find_suspects(song: Song) -> list[Suspect]:
-    """Chords outside the key that are in the key when the same progression comes back.
+    """Major chords outside the key that are minor when the same progression comes back.
 
-    Two places match when the chords before and after have the same roots. A major chord
-    that falls a fifth into the next one is left alone, since that is a normal dominant.
+    That is the mistake to look for, since the overtones of a strong bass note sound like a
+    major third. Two places match when the chords before and after have the same roots. A
+    chord that falls a fifth into the next one is left alone, as a normal dominant.
     """
     sounding = [c for c in song.chords if c.chord]
     groups: list[list[ChordChange]] = []
@@ -118,16 +137,19 @@ def find_suspects(song: Song) -> list[Suspect]:
     in_key: dict[tuple, Counter] = {}
     for i in range(1, len(groups) - 1):
         for c in groups[i]:
-            if c.chord.fits(song.key):
+            if c.chord.fits(song.key) and 3 in c.chord.intervals:
                 in_key.setdefault(context(i), Counter())[c.chord] += 1
 
     suspects = []
     for i in range(1, len(groups) - 1):
         for c in groups[i]:
-            is_dominant = 4 in c.chord.intervals and (
-                (groups[i + 1][0].chord.root - c.chord.root) % 12 == 5
-            )
-            if c.chord.fits(song.key) or is_dominant or context(i) not in in_key:
+            is_dominant = (groups[i + 1][0].chord.root - c.chord.root) % 12 == 5
+            if (
+                c.chord.quality != "maj"
+                or c.chord.fits(song.key)
+                or is_dominant
+                or context(i) not in in_key
+            ):
                 continue
             suggestion = in_key[context(i)].most_common(1)[0][0]
             suspects.append(Suspect(c, suggestion, c.start // song.bar_steps + 1))
@@ -135,14 +157,19 @@ def find_suspects(song: Song) -> list[Suspect]:
 
 
 def left_hand(song: Song, melody: list[Note]) -> list[Block]:
-    """Two block chords per bar, or one in bars that do not split into two halves."""
+    """A block chord per half bar, held when it does not change."""
     half = song.bar_steps // 2 if song.beats_per_bar % 2 == 0 else song.bar_steps
     end = song.n_bars * song.bar_steps
     blocks = []
     previous = 47
+    last = None
     for start in range(0, end, half):
         stop = start + half
         chord = _main_chord(song.chords, start, stop, end)
+        if start % song.bar_steps and chord == last:
+            blocks[-1].end = stop
+            continue
+        last = chord
         if chord is None:
             blocks.append(Block(start, stop, ()))
             continue
@@ -184,6 +211,7 @@ def bass_left_hand(song: Song, melody: list[Note], bass: Bass, unit: int) -> lis
     bass note with its fifth and octave. Bars without a bass get plain chords.
     """
     per_bar = song.bar_steps // unit
+    pulse = STEPS_PER_BEAT if song.bpm >= FAST else STEPS_PER_BEAT // 2
     end = song.n_bars * song.bar_steps
     averages = [
         sum(bass.levels[b * per_bar : (b + 1) * per_bar]) / per_bar for b in range(song.n_bars)
@@ -204,8 +232,11 @@ def bass_left_hand(song: Song, melody: list[Note], bass: Bass, unit: int) -> lis
         roots = sum(note is not None and note % 12 == chord.root for chord, note in cells)
         if roots * 2 < per_bar:
             cells = [(c, None if note is None else _bass_note(c.root, c, c)) for c, note in cells]
+        cells = _root_new_chords(cells)
         levels = bass.levels[bar * per_bar : (bar + 1) * per_bar]
         loud = median(levels) >= LOUD and median(levels[: per_bar // 2]) >= LOUD
+        if not loud:
+            cells = _drop_short_fifths(cells)
         i = 0
         while i < per_bar:
             j = i + 1
@@ -216,13 +247,35 @@ def bass_left_hand(song: Song, melody: list[Note], bass: Bass, unit: int) -> lis
             if chord is None:
                 blocks.append(Block(start, stop, ()))
             elif loud and note is not None:
-                for k, at in enumerate(range(start, stop, 2)):
-                    upper = _upper_chord(chord, _lowest(melody, at, at + 2)) if k % 2 else ()
-                    blocks.append(Block(at, at + 2, upper or (note,)))
+                for k, at in enumerate(range(start, stop, pulse)):
+                    upper = _upper_chord(chord, _lowest(melody, at, at + pulse)) if k % 2 else ()
+                    blocks.append(Block(at, at + pulse, upper or (note,)))
             else:
                 blocks.append(Block(start, stop, _held(chord, note, stop - start, _lowest(melody, start, stop))))
             i = j
     return blocks
+
+
+def _root_new_chords(cells: list) -> list:
+    """Start each new chord on its root, or on the bass note that its label names."""
+    out = []
+    for i, (chord, note) in enumerate(cells):
+        if note is not None and (i == 0 or chord != cells[i - 1][0]):
+            if (note - chord.root) % 12 not in (0, chord.bass):
+                note = _bass_note(chord.root, chord, chord)
+        out.append((chord, note))
+    return out
+
+
+def _drop_short_fifths(cells: list) -> list:
+    """In held passages, keep the bass where it is instead of moving for a single beat."""
+    out = list(cells)
+    for i in range(1, len(out)):
+        chord, note = out[i]
+        alone = i + 1 == len(out) or out[i + 1][1] != note
+        if note is not None and alone and out[i - 1][0] == chord and note % 12 != chord.root:
+            out[i] = out[i - 1]
+    return out
 
 
 def _bass_note(pitch: int | None, chord: Chord | None, upcoming: Chord | None) -> int | None:

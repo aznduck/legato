@@ -54,14 +54,14 @@ def melody_bars(result):
     ],
 )
 def test_bars_follow_the_recording(written, expected):
-    fixed, start = recording.align(song(list(written)), play(range(8)))
-    assert start == pytest.approx(0, abs=0.11)
+    fixed = recording.align(song(list(written)), play(range(8)))
+    assert fixed.bar_times[0] == pytest.approx(0, abs=0.11)
     assert melody_bars(fixed) == expected
 
 
 def test_bass_line_is_heard():
     line = [36, 36, 43, 43, 41, 41, 40, 38] * 2
-    bass = recording.bass_line(song(range(4)), play(range(4), line), 0.0)
+    bass = recording.bass_line(song(range(4)), play(range(4), line))
     assert [p % 12 for p in bass.pitches] == [p % 12 for p in line]
 
 
@@ -70,12 +70,25 @@ def test_left_hand_follows_the_bass():
     quiet_then_loud = Bass([36, 36, 36, 43] * 2, [0.3] * 4 + [1.0] * 4)
     blocks = bass_left_hand(s, s.notes, quiet_then_loud, 4)
     first = [b for b in blocks if b.start < 16]
-    assert [(b.start, b.end) for b in first] == [(0, 12), (12, 16)]
+    assert [(b.start, b.end) for b in first] == [(0, 16)]  # one short fifth is ignored
     assert first[0].pitches == (36, 43, 48)
     second = [b for b in blocks if b.start >= 16]
-    assert len(second) == 8 and second[0].pitches == (36,) and len(second[1].pitches) == 3
+    assert [len(b.pitches) for b in second] == [1, 3, 1, 1]  # bass, chord, bass, new bass note
     for b in second:
         assert all(b.pitches[-1] < n.pitch for n in s.notes if n.start < b.end and n.end > b.start)
+
+
+def test_new_chords_start_on_the_root():
+    s = song(range(1))
+    s.chords.append(ChordChange(8, Chord.parse("F:maj"), 1.0))
+    blocks = bass_left_hand(s, s.notes, Bass([43, 36, 36, 41], [0.3] * 4), 4)
+    assert [(b.start, b.pitches[0] % 12) for b in blocks] == [(0, 0), (8, 5)]
+
+
+def test_tempo_comes_from_the_recording():
+    s = song(range(8))
+    s.bar_times = [t * 0.93 for t in s.bar_times]  # the detected clock runs fast
+    assert recording.find_tempo(s, play(list(range(8)) * 4)) == pytest.approx(120, abs=0.1)
 
 
 def test_half_time_pairs_bars_and_aligns_sections():

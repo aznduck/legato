@@ -108,10 +108,25 @@ def test_two_chords_per_bar_below_the_melody():
         (16, {0: "N"}, HELD),
     ]))
     blocks = left_hand(song, melody_line(song))
-    assert [(b.start, b.end) for b in blocks] == [(0, 8), (8, 16), (16, 24), (24, 32)]
+    assert [(b.start, b.end) for b in blocks] == [(0, 8), (8, 16), (16, 32)]
     assert [b.pitches[0] % 12 for b in blocks[:2]] == [0, 5]
     assert all(b.pitches[-1] < 57 for b in blocks[:2])
     assert blocks[2].pitches == ()
+
+
+def test_instrumental_bar_stays_out_of_the_bass():
+    high = [(4 * i, 76, 4, "I") for i in range(4)]
+    dips = [(0, 58, 8, "I"), (8, 74, 8, "I")]
+    song = parse(transcription([(16, {0: "C:maj"}, high), (16, {}, dips), (16, {}, high)]))
+    assert [n.pitch for n in melody_line(song, -1)] == [64] * 4 + [58, 74] + [64] * 4
+
+
+def test_false_start_is_dropped_but_a_pickup_is_kept():
+    first = [(0, 60, 1, "I")]
+    assert parse(transcription([(8, {0: "C:maj"}, first), (16, {}, HELD), (16, {}, HELD)])).n_bars == 2
+    first = [(0, 60, 4, "V"), (4, 62, 4, "V")]
+    song = parse(transcription([(8, {0: "C:maj"}, first), (16, {}, HELD), (16, {}, HELD)]))
+    assert (song.n_bars, song.notes[0].start) == (3, 8)
 
 
 def progression(*chords):
