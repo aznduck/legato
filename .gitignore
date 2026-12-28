@@ -1,0 +1,12 @@
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.venv/
+# Songs and scores stay out of the repository
+*.mp3
+*.wav
+*.mid
+*.musicxml
+*.mscz
+*.pdf
+events.json

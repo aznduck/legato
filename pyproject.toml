@@ -1,0 +1,20 @@
+[project]
+name = "legato"
+version = "0.1.0"
+description = "Turn SheetSage2 transcriptions into simple solo piano scores"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+legato = "legato.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["legato"]
