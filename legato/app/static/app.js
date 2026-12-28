@@ -1,3 +1,4 @@
+import {drawMap} from '/map.js';
 import {Piano} from '/piano.js';
 
 const $ = id => document.getElementById(id);
@@ -68,13 +69,15 @@ function describeSong(song) {
 let drawn = '';
 function drawSongs() {
   // Redraw only when something changed, so that focus and clicks are not lost.
-  const state = JSON.stringify([confirming, songs.map(s => [s.id, s.title, describeSong(s), s.status])]);
+  const state = JSON.stringify([confirming, songs.map(s => [s.id, s.title, describeSong(s), s.status, s.outline])]);
   if (state === drawn) return;
   drawn = state;
   const focused = document.activeElement?.dataset?.key;
   $('songs').replaceChildren(...songs.map(song => {
+    const lane = element('canvas', {className: 'map'});
+    lane.ariaHidden = 'true';
     const open = element('button', {className: 'open', disabled: song.status !== 'ready', onclick: () => { location.hash = song.id; }},
-      element('b', {textContent: song.title}), element('span', {textContent: describeSong(song)}));
+      element('span', {className: 'names'}, element('b', {textContent: song.title}), element('span', {textContent: describeSong(song)})), lane);
     open.dataset.key = song.id + 'open';
     const row = element('li', {}, open);
     if (song.status === 'failed') row.append(element('button', {textContent: 'Try again', onclick: () => act(song, '/retry', 'POST')}));
@@ -88,16 +91,31 @@ function drawSongs() {
     });
     remove.dataset.key = song.id + 'remove';
     row.append(remove);
+    if (song.status === 'ready') drawOutline(song, lane);
     if (song.status === 'listening') {
+      lane.replaceWith(element('span', {className: 'map'}));
       const bar = element('progress', {max: 1});
       if (song.expected) bar.value = Math.min(0.97, song.elapsed / song.expected);
       bar.ariaLabel = 'Progress';
-      row.append(bar);
+      open.lastElementChild.append(bar);
     }
     return row;
   }));
   if (focused) document.querySelector(`[data-key="${focused}"]`)?.focus();
 }
+
+const outlines = new Map();
+async function drawOutline(song, canvas) {
+  if (!song.outline) return;
+  const key = song.id + song.outline;
+  try {
+    if (!outlines.get(key)) outlines.set(key, await api(`/${song.id}/outline`));
+    drawMap(canvas, outlines.get(key));
+  } catch {
+    // The song can be opened without its picture.
+  }
+}
+addEventListener('resize', () => { drawn = ''; if (!$('library').hidden) drawSongs(); });
 
 async function act(song, path, method) {
   try { await api('/' + song.id + path, method); } catch (error) { tell('message', error.message); }
@@ -150,8 +168,10 @@ function show(position) {
   if (!score) return;
   const bar = Math.min(score.bars - 1, Math.floor((position + 0.02) / score.barSeconds));
   $('time').textContent = clock(position);
-  $('seek').value = position;
+  $('head').style.left = `${100 * position / (score.bars * score.barSeconds)}%`;
   if (bar === now) return;
+  $('seek').value = bar * score.barSeconds;
+  $('seek').ariaValueText = `Bar ${bar + 1}`;
   cells[now]?.classList.remove('on');
   cells[bar]?.classList.add('on');
   now = bar;
@@ -161,9 +181,9 @@ function show(position) {
 
 function reveal(cell, always = false) {
   if (!cell) return;
-  const box = cell.getBoundingClientRect(), top = $('player').offsetHeight;
-  if (always || box.top < top + 8 || box.bottom > innerHeight - box.height * 0.4) {
-    scrollTo({top: scrollY + box.top - top - 24, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
+  const box = cell.getBoundingClientRect(), bottom = $('dock').getBoundingClientRect().top;
+  if (always || box.top < 8 || box.bottom > bottom - box.height * 0.3) {
+    scrollTo({top: scrollY + box.top - 48, behavior: reducedMotion.matches ? 'auto' : 'smooth'});
   }
 }
 
@@ -225,6 +245,22 @@ function drawPages() {
   }
 }
 
+function drawSongMap() {
+  drawMap($('map'), score, score.checks.map(c => c.bar).filter(bar => bar && bar <= score.bars));
+  let free = 0;
+  $('sections').replaceChildren(...score.sections.map(([bar, label]) => {
+    const node = element('span', {textContent: label});
+    node.style.left = `${100 * bar / score.bars}%`;
+    return node;
+  }));
+  for (const node of $('sections').children) {  // leave out names that would overlap
+    if (node.offsetLeft < free || node.offsetLeft + node.offsetWidth > $('sections').offsetWidth) node.style.visibility = 'hidden';
+    else free = node.offsetLeft + node.offsetWidth + 8;
+  }
+}
+addEventListener('resize', () => { if (score) drawSongMap(); });
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => { drawn = ''; if (score) drawSongMap(); else refresh(); });
+
 function drawSettings() {
   const chosen = {
     left_hand: score.used.left_hand,
@@ -240,7 +276,7 @@ function drawSettings() {
   tell('note', song.settings.octave === null && score.octaveUnsure && "Legato wasn't sure which octave the melody belongs in. If it looks too high or too low, change it under Melody.");
   const list = score.checks;
   $('checks').hidden = !list.length;
-  $('checks').querySelector('summary').textContent = `${list.length} ${list.length === 1 ? 'place' : 'places'} worth checking by ear`;
+  $('checks').querySelector('summary').textContent = `Check by ear (${list.length})`;
   $('checks').querySelector('ul').replaceChildren(...list.map(({text, bar}) => {
     const row = element('li');
     if (bar && bar <= score.bars) row.append(element('button', {textContent: `Bar ${bar}`, onclick: () => { go((bar - 1) * score.barSeconds); reveal(cells[bar - 1], true); }}));
@@ -262,9 +298,11 @@ async function loadScore() {
     score = data;
     if (!sameBars) piano.seek(share * length);
     piano.setScore(data.notes, length);
-    $('seek').max = length;
+    $('seek').max = (data.bars - 1) * data.barSeconds;
+    $('seek').step = data.barSeconds;
     drawPages();
     drawSettings();
+    drawSongMap();
     show(piano.position);
     $('play').disabled = false;
   } catch (error) {
@@ -311,7 +349,7 @@ async function route() {
     song = score = null;
     request++;
     document.title = 'Legato';
-    $('player').hidden = $('score').hidden = true;
+    $('score').hidden = true;
     $('library').hidden = false;
     return refresh();
   }
@@ -327,10 +365,12 @@ async function route() {
     return tell('message', error.message);
   }
   $('library').hidden = true;
-  $('player').hidden = $('score').hidden = false;
+  $('score').hidden = false;
   $('play').disabled = true;
   $('checks').hidden = true;
   $('pages').replaceChildren();
+  $('sections').replaceChildren();
+  $('map').width = 0;
   tell('note', 'Opening the score. The first time takes a few seconds.');
   document.title = `${song.title} - Legato`;
   $('title').value = song.title;

@@ -18,9 +18,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .. import musicxml
-from ..transcription import STEPS_PER_BEAT
 from . import render
-from .library import Item, Library, SheetSage, use_working_ffmpeg
+from .library import Item, Library, SheetSage, outline, use_working_ffmpeg
 
 STATIC = Path(__file__).parent / "static"
 LARGEST_UPLOAD = 500 * 1024 * 1024
@@ -31,9 +30,6 @@ def score_data(library: Library, item: Item) -> dict:
     """Everything the page needs to show and play a score."""
     score = library.score(item, item.settings)
     song = score.song
-    step = 60 / song.bpm / STEPS_PER_BEAT
-    notes = [[n.start * step, (n.end - n.start) * step, [n.pitch], 1] for n in score.melody]
-    notes += [[b.start * step, (b.end - b.start) * step, list(b.pitches), 0] for b in score.blocks if b.pitches]
     checks = []
     unsure = library.prepare(item).octave_unsure
     for text in song.warnings:
@@ -42,11 +38,9 @@ def score_data(library: Library, item: Item) -> dict:
         bar = re.search(r"\bbar (\d+)", text)
         checks.append({"text": text, "bar": int(bar[1]) if bar else None})
     return {
+        **outline(score),
         "pages": render.pages(score.tree),
-        "bars": song.n_bars,
-        "barSeconds": song.bar_steps * step,
         "bpm": song.bpm,
-        "notes": sorted(notes),
         "checks": checks,
         "used": {"left_hand": score.left_hand, "octave": score.melody_octave},
         "octaveUnsure": unsure,
@@ -155,6 +149,8 @@ class Handler(BaseHTTPRequestHandler):
                 content, kind,
                 Content_Disposition=f"attachment; filename*=UTF-8''{quote(f'{name}.{action}', safe='')}",
             )
+        elif method == "GET" and action == "outline":
+            self._send(library.outline(item), "application/json")
         elif method == "PUT" and action == "events":
             library.add_events(item, self.rfile.read(self._length()))
             self._json({})

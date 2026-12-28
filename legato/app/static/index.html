@@ -4,36 +4,12 @@
 <meta charset="utf-8">
 <title>Legato</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237d1626'/%3E%3Cpath d='M12 23V9l12-2v13' fill='none' stroke='%23fff6f2' stroke-width='2.5'/%3E%3Cellipse cx='9' cy='23' rx='4' ry='3' fill='%23fff6f2'/%3E%3Cellipse cx='21' cy='20' rx='4' ry='3' fill='%23fff6f2'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23162a33'/%3E%3Cpath d='M5 15Q16 3 27 15Q16 7 5 15Z' fill='%23fff'/%3E%3Cellipse cx='9' cy='22' rx='4.4' ry='3.2' transform='rotate(-20 9 22)' fill='%23ff8067'/%3E%3Cellipse cx='23' cy='22' rx='4.4' ry='3.2' transform='rotate(-20 23 22)' fill='%2386aef5'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header id="player" hidden>
-  <div class="row">
-    <button id="back">All songs</button>
-    <div id="names">
-      <input id="title" aria-label="Title" spellcheck="false" maxlength="200">
-      <input id="artist" aria-label="Artist" placeholder="Add artist" spellcheck="false" maxlength="200">
-    </div>
-    <a class="button" id="pdf">PDF</a>
-    <a class="button" id="musicxml">MuseScore file</a>
-  </div>
-  <div class="row">
-    <button id="play">Play</button>
-    <span id="bar">Bar 1</span>
-    <input id="seek" type="range" min="0" value="0" step="0.01" aria-label="Position in the song">
-    <span id="time">0:00</span>
-    <select id="speed" aria-label="Speed">
-      <option value="1">Full speed</option>
-      <option value="0.75">75% speed</option>
-      <option value="0.5">50% speed</option>
-    </select>
-    <button id="follow" aria-pressed="true">Follow</button>
-  </div>
-</header>
-
 <main id="library">
-  <h1>Legato</h1>
+  <h1>Legato<svg viewBox="0 0 200 24" preserveAspectRatio="none" aria-hidden="true"><path d="M2 22Q100-14 198 22Q100-6 2 22Z"/></svg></h1>
   <p id="problem" class="notice" hidden></p>
   <label id="drop">
     <input id="file" type="file" multiple accept="audio/*,.mp3,.wav,.m4a,.flac,.json">
@@ -45,20 +21,41 @@
 </main>
 
 <main id="score" hidden>
-  <div id="settings">
-    <fieldset id="left_hand"><legend>Left hand</legend>
-      <button value="bass">Real bass</button><button value="blocks">Block chords</button>
-    </fieldset>
+  <div id="side">
+    <button id="back">All songs</button>
+    <div id="names">
+      <textarea id="title" aria-label="Title" rows="1" spellcheck="false" maxlength="200"></textarea>
+      <input id="artist" aria-label="Artist" placeholder="Add artist" spellcheck="false" maxlength="200">
+    </div>
+    <p id="note" class="notice" role="status" hidden></p>
     <fieldset id="octave"><legend>Melody</legend>
       <button value="">Automatic</button><button value="-1">Octave down</button><button value="0">As heard</button><button value="1">Octave up</button>
+    </fieldset>
+    <fieldset id="left_hand"><legend>Left hand</legend>
+      <button value="bass">Real bass</button><button value="blocks">Block chords</button>
     </fieldset>
     <fieldset id="half_time"><legend>Tempo</legend>
       <button value="false">Normal</button><button value="true">Half time</button>
     </fieldset>
+    <div id="downloads"><a class="button" id="pdf">Download PDF</a><a class="button" id="musicxml">Download MuseScore file</a></div>
+    <details id="checks" hidden><summary></summary><ul></ul></details>
   </div>
-  <p id="note" class="notice" role="status" hidden></p>
-  <details id="checks" hidden><summary></summary><ul></ul></details>
   <div id="pages"></div>
+  <div id="dock">
+    <button id="play">Play</button>
+    <div id="where"><span id="bar">Bar 1</span><span id="time">0:00</span></div>
+    <div id="strip">
+      <div id="sections" aria-hidden="true"></div>
+      <div id="lane"><canvas id="map" class="map" aria-hidden="true"></canvas><i id="head"></i>
+        <input id="seek" type="range" min="0" value="0" aria-label="Position in the song"></div>
+    </div>
+    <select id="speed" aria-label="Speed">
+      <option value="1">Full speed</option>
+      <option value="0.75">75% speed</option>
+      <option value="0.5">50% speed</option>
+    </select>
+    <button id="follow" aria-pressed="true">Follow</button>
+  </div>
 </main>
 <script type="module" src="/app.js"></script>
 </body>

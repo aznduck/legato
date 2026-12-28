@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .. import score as scoring
+from ..transcription import STEPS_PER_BEAT
 
 PREPARED_SONGS = 6  # kept in memory, so that switching settings is quick
 FFMPEG_FOLDERS = ("/opt/homebrew/opt/ffmpeg@6/bin", "/usr/local/opt/ffmpeg@6/bin")
@@ -95,6 +96,21 @@ def guess_names(filename: str) -> tuple[str, str]:
     return name or "Untitled", ""
 
 
+def outline(score: scoring.Score) -> dict:
+    """The notes with their times: what the page plays, and draws as a small picture."""
+    song = score.song
+    step = 60 / song.bpm / STEPS_PER_BEAT
+    notes = [[n.start * step, (n.end - n.start) * step, [n.pitch], 1] for n in score.melody]
+    notes += [[b.start * step, (b.end - b.start) * step, list(b.pitches), 0] for b in score.blocks if b.pitches]
+    sections = []
+    for bar, label in song.sections:
+        if not sections or sections[-1][1] != label.capitalize():
+            sections.append((bar, label.capitalize()))
+    return {
+        "bars": song.n_bars, "barSeconds": song.bar_steps * step, "notes": sorted(notes), "sections": sections,
+    }
+
+
 class Library:
     def __init__(self, folder: Path, sheetsage: SheetSage):
         self.folder = folder
@@ -130,6 +146,8 @@ class Library:
                 item.status = "failed"
                 item.error = "Legato was closed before this song was finished."
             self.items[item.id] = item
+            if item.status == "ready" and not self.path(item, "outline.json").exists():
+                self.jobs.put(item.id)
 
     def save(self, item: Item) -> None:
         with self.lock:
@@ -150,6 +168,8 @@ class Library:
             out = []
             for item in items:
                 entry = asdict(item)
+                picture = self.path(item, "outline.json")
+                entry["outline"] = picture.stat().st_mtime if picture.exists() else None
                 if item.status == "listening":
                     entry["elapsed"] = time.time() - item.started
                     entry["expected"] = speed * item.duration if speed else None
@@ -264,11 +284,12 @@ class Library:
             with self.lock:
                 self.current = song_id
             try:
-                if not self.path(item, "events.json").exists():
-                    self._transcribe(item)
-                item.status = "writing"
-                self.save(item)
-                self.prepare(item)
+                if item.status != "ready":
+                    if not self.path(item, "events.json").exists():
+                        self._transcribe(item)
+                    item.status = "writing"
+                    self.save(item)
+                self.score(item, item.settings)
                 item.status = "ready"
             except Exception as error:  # noqa: BLE001 - shown to the user, and the queue goes on
                 item.status, item.error = "failed", str(error) or type(error).__name__
@@ -332,7 +353,7 @@ class Library:
         return prepared
 
     def score(self, item: Item, settings: Settings) -> scoring.Score:
-        return scoring.arrange(
+        score = scoring.arrange(
             self.prepare(item),
             left_hand=settings.left_hand,
             melody_octave=settings.octave,
@@ -340,6 +361,14 @@ class Library:
             title=item.title,
             artist=item.artist,
         )
+        if item.id in self.items:
+            self.path(item, "outline.json").write_text(json.dumps(outline(score)))
+        return score
+
+    def outline(self, item: Item) -> bytes:
+        """The outline of the last score made, without making it again."""
+        file = self.path(item, "outline.json")
+        return file.read_bytes() if file.exists() else b"null"
 
 
 def read_settings(data: dict) -> Settings:
