@@ -14,12 +14,14 @@ It expects SheetSage2 in `~/SheetSage2`, its Python environment in `~/sheetsage`
 (`brew install ffmpeg@6`). Then:
 
 ```
-git clone https://github.com/aznduck/legato ~/legato
+git clone -b main https://github.com/aznduck/legato ~/legato
 open ~/legato/"Start Legato.command"
 ```
 
 After the first time, double-click `Start Legato.command` in Finder. Its window has to stay open
 while you use the page. Songs are kept in the folder `Legato Songs` in your home folder.
+
+To update, close Legato's window and run `cd ~/legato && git pull`, then start it again.
 
 If SheetSage2 already ran on a song, drop the song and its `events.json` in together to skip that step.
 Other places for SheetSage2 can be set with `LEGATO_SHEETSAGE` and `LEGATO_SHEETSAGE_PYTHON`.
