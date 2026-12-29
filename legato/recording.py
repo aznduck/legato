@@ -19,6 +19,7 @@ from .transcription import STEPS_PER_BEAT, ChordChange, Note, Song, clock, tidy_
 RATE = 22050
 FRAME, HOP = 4096, 441  # the hop is 20 ms
 JUMP_PENALTY = 0.7  # how much better the fit must be to repeat or skip a bar
+MAX_DRIFT, DRIFT_COST = 4, 0.05  # how many bars the transcription's clock may be off
 LOWEST, HIGHEST = 40, 108  # MIDI range of the melody search
 STRONG_LOW_END = 0.42  # the loud parts of tested songs: a ballad has 0.34, a rock song 0.48
 BASS_NOTES = range(28, 49)  # E1 to C3
@@ -112,6 +113,17 @@ def _bar_fits(song: Song, strength: np.ndarray, start: float, n_places: int) -> 
     return fits - fits.mean(1, keepdims=True)
 
 
+def _near_clock(song: Song, start: float, seconds: float, n_places: int) -> np.ndarray:
+    """penalty[b, p]: the cost of placing bar b far from the time the transcription gives it.
+
+    Its clock wanders by a few bars at most. Without this, the bars of a loop all fit the
+    same place equally well, and most of them would be taken for repeats and removed.
+    """
+    expected = (np.array(song.bar_times[: song.n_bars]) - start) / seconds
+    distance = np.abs(np.arange(n_places) - expected[:, None])
+    return np.where(distance <= MAX_DRIFT, DRIFT_COST * distance, distance)
+
+
 def _best_path(fits: np.ndarray) -> list[int]:
     """Place the bars in order, allowing one to repeat or skip a place at a cost."""
     n_bars, n_places = fits.shape
@@ -147,7 +159,8 @@ def align(song: Song, samples: np.ndarray) -> Song:
         key=lambda s: np.trace(_bar_fits(head, strength, s, min(n_places, head.n_bars))),
     )
     fits = _bar_fits(song, strength, start, n_places)
-    return _rebuild(song, _best_path(fits), fits, start, seconds)
+    path = _best_path(fits - _near_clock(song, start, seconds, n_places))
+    return _rebuild(song, path, fits, start, seconds)
 
 
 def _rebuild(song: Song, path: list[int], fits: np.ndarray, start: float, seconds: float) -> Song:

@@ -59,7 +59,7 @@ def prepare(events: str | Path, audio: str | Path | None = None, bpm: float | No
         return Prepared(song, None, None, octave, unsure)
 
     try:
-        from . import recording
+        from . import recording, riffs
     except ImportError as error:
         raise ValueError("reading a recording needs numpy. Install it with: pip install numpy") from error
     try:
@@ -69,7 +69,7 @@ def prepare(events: str | Path, audio: str | Path | None = None, bpm: float | No
     tempo = bpm or recording.find_tempo(song, samples)
     if tempo:
         tempo = round(tempo) if abs(tempo - round(tempo)) < 0.05 else round(tempo, 1)
-        song = recording.align(_load(events, tempo), samples)
+        song = riffs.correct_riffs(recording.align(_load(events, tempo), samples), samples)
     else:
         song.warnings.append("The tempo is not fixed, so the number of bars was not checked.")
     octave, unsure = choose_octave(song, recording.lower_octave(song, samples))
