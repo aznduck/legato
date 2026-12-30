@@ -109,9 +109,12 @@ def _check(
     whole = sound.mean(0)
 
     changes = {}
+    in_key = song.key.scale | {song.key.leading_tone}
     for j, step in enumerate(steps):
         fit = {p: _fit(whole[j], p) for p in pitches}
         best = max(fit, key=fit.get)
+        if best % 12 not in in_key:
+            continue  # more likely a misreading of the recording than a correction
         for written, count in heard[step].items():
             # The octave of an overtone is uncertain, so octaves are left alone.
             if (best - written) % 12 == 0 or written not in fit:
