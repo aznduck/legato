@@ -50,6 +50,15 @@ def test_right_notes_and_singing_are_left_alone():
     assert correct_riffs(sung, sound()) is sung
 
 
+def test_a_correction_stays_in_the_key():
+    played = [[62, 69, 70, 63, 72, 72, 69, 69], RIFF[1]]  # E flat, in D minor
+    riff = np.concatenate([square(p, 0.25) for b in range(BARS) for p in played[b % 2]])
+    heard = song(heard=RIFF)
+    heard.notes[8].pitch = heard.notes[24].pitch = 63  # so E flat is a candidate
+    fixed = correct_riffs(heard, 0.1 * riff)
+    assert fixed.notes[3].pitch == 62
+
+
 def test_loops_are_not_taken_for_extra_bars():
     # The riff is clear at first and then buried, so every bar of it fits the start best.
     buried = sound()
