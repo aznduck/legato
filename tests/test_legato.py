@@ -196,6 +196,24 @@ def test_command_writes_full_bars(tmp_path, capsys):
             )
 
 
+def test_accidentals_are_written(tmp_path):
+    first = [(0, 68, 4, "V"), (4, 68, 4, "V"), (8, 67, 4, "V"), (12, 66, 2, "V"), (14, 68, 4, "V")]
+    bars = [(16, {0: "N"}, first), (16, {}, [(2, 68, 2, "V"), (4, 80, 12, "V")])]
+    source = tmp_path / "events.json"
+    source.write_text(json.dumps(transcription(bars, key="E:minor")))
+    main([str(source), "--melody-octave", "0"])
+    root = ET.parse(tmp_path / "score.musicxml").getroot()
+    written = [
+        (n.findtext("pitch/step") + n.findtext("pitch/octave"), n.findtext("accidental"))
+        for n in root.iter("note")
+        if n.find("pitch") is not None
+    ]
+    assert written == [
+        ("G4", "sharp"), ("G4", None), ("G4", "natural"), ("F4", None), ("G4", "sharp"),
+        ("G4", None), ("G4", "sharp"), ("G5", "sharp"),  # tied over the barline, then again
+    ]
+
+
 def test_unreadable_file_gives_a_plain_error(tmp_path, capsys):
     with pytest.raises(SystemExit):
         main([str(tmp_path / "missing.json")])
