@@ -25,6 +25,9 @@ TYPES = {
 }
 
 
+ACCIDENTALS = {-2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp"}
+
+
 def split(start: int, length: int, bar_steps: int, rest: bool = False) -> list[tuple[int, int]]:
     """Cut a span inside one bar into note values that keep the beats readable."""
     pieces = []
@@ -133,7 +136,16 @@ def _beams(spans, bar_steps: int) -> list[list[str]]:
     return beams
 
 
+def _key_signature(key: Key) -> dict[str, int]:
+    """The alteration of each note name that the key signature changes."""
+    if key.fifths >= 0:
+        return dict.fromkeys("FCGDAEB"[: key.fifths], 1)
+    return dict.fromkeys("BEADGCF"[: -key.fifths], -1)
+
+
 def _write_notes(measure, spans, key: Key, bar_steps: int, staff: int, harmonies=()):
+    signature = _key_signature(key)
+    in_force: dict[tuple[str, int], int] = {}  # accidentals so far in this bar, per line or space
     beams = _beams(spans, bar_steps)
     voice = 1 if staff == 1 else 5
     for (start, size, pitches, tie_in, tie_out), beam in zip(spans, beams):
@@ -144,6 +156,7 @@ def _write_notes(measure, spans, key: Key, bar_steps: int, staff: int, harmonies
             note = _add(measure, "note")
             if i:
                 _add(note, "chord")
+            accidental = None
             if pitch is None:
                 full_bar = size == bar_steps
                 _add(note, "rest", **({"measure": "yes"} if full_bar else {}))
@@ -154,6 +167,11 @@ def _write_notes(measure, spans, key: Key, bar_steps: int, staff: int, harmonies
                 if alter:
                     _add(node, "alter", alter)
                 _add(node, "octave", octave)
+                # MuseScore works these out itself, but other programs only draw what is written.
+                # A tied note keeps the accidental of the note it continues.
+                if not tie_in and alter != in_force.get((step, octave), signature.get(step, 0)):
+                    accidental = ACCIDENTALS[alter]
+                    in_force[step, octave] = alter
             _add(note, "duration", size)
             if tie_in:
                 _add(note, "tie", type="stop")
@@ -165,6 +183,8 @@ def _write_notes(measure, spans, key: Key, bar_steps: int, staff: int, harmonies
                 _add(note, "type", name)
                 for _ in range(dots):
                     _add(note, "dot")
+            if accidental:
+                _add(note, "accidental", accidental)
             _add(note, "staff", staff)
             if i == 0:
                 for number, value in enumerate(beam, 1):
